@@ -84,6 +84,65 @@ def read_bounded(path, limit):
     return data
 
 
+def verify_signature(public_key, payload, signature):
+    with tempfile.TemporaryDirectory(prefix='bricklasare-release-') as temporary:
+        public = pathlib.Path(temporary) / 'public.pem'
+        public.write_bytes(b'-----BEGIN RSA PUBLIC KEY-----\n' + base64.b64encode(public_key)
+                           + b'\n-----END RSA PUBLIC KEY-----\n')
+        signature_path = pathlib.Path(temporary) / 'signature'
+        signature_path.write_bytes(signature)
+        openssl(['dgst', '-sha256', '-verify', str(public), '-signature', str(signature_path)], payload)
+
+
+def read_signed_feed(path, channel, public_key):
+    data = read_bounded(path, 65_536)
+    lines = data.splitlines()
+    require(len(lines) == 3 and lines[0] == b'BRICKLASARE-UPDATE-1',
+            'Existing update feed is not a supported signed feed; no feed was written.')
+    try:
+        payload = base64.b64decode(lines[1], validate=True)
+        signature = base64.b64decode(lines[2], validate=True)
+    except ValueError:
+        raise ReleaseError('Existing update feed is malformed; no feed was written.') from None
+    verify_signature(public_key, payload, signature)
+    try:
+        feed = json.loads(payload.decode('utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise ReleaseError('Existing update feed is malformed; no feed was written.') from None
+    require(isinstance(feed, dict) and feed.get('Schema') == 1 and feed.get('Channel') == channel,
+            'Existing update feed is for another schema or channel; no feed was written.')
+    return feed
+
+
+def preserved_asset(feed, platform):
+    value = feed.get(platform)
+    if value is None:
+        return None
+    require(isinstance(value, dict) and set(value) == {'Version', 'Url', 'Sha256', 'Size', 'Notes'},
+            'Existing platform asset is malformed; no feed was written.')
+    version = value.get('Version')
+    require(isinstance(version, str)
+            and re.fullmatch(r'(?:0|[1-9][0-9]{0,4})(?:\.(?:0|[1-9][0-9]{0,4})){2}', version)
+            and all(int(part) <= 65535 for part in version.split('.')),
+            'Existing platform version is invalid; no feed was written.')
+    suffix = 'Windows' if platform == 'Windows' else 'macOS-AppleSilicon'
+    url = value.get('Url')
+    url_pattern = (r'https://github\.com/tstenkula/bricklasare/releases/download/v' + re.escape(version)
+                   + r'(?:-preview\.[1-9][0-9]{0,5})?/Bricklasaren-' + re.escape(version)
+                   + '-' + re.escape(suffix) + r'\.zip')
+    require(isinstance(url, str) and re.fullmatch(url_pattern, url),
+            'Existing platform download URL is invalid; no feed was written.')
+    require(isinstance(value.get('Size'), int) and not isinstance(value.get('Size'), bool)
+            and 0 < value['Size'] <= MAX_PACKAGE,
+            'Existing platform package size is invalid; no feed was written.')
+    require(isinstance(value.get('Sha256'), str) and re.fullmatch(r'[0-9a-fA-F]{64}', value['Sha256']),
+            'Existing platform checksum is invalid; no feed was written.')
+    notes = value.get('Notes')
+    require(isinstance(notes, str) and len(notes.encode('utf-16-le')) // 2 <= 4000,
+            'Existing platform notes are invalid; no feed was written.')
+    return value
+
+
 def validate_zip(data, platform, version):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         entries = archive.infolist()
@@ -181,19 +240,22 @@ def sign(args, repo):
     public_key = pinned_public_key(repo)
     derived = openssl(['rsa', '-in', str(key), '-passin', 'pass:', '-RSAPublicKey_out', '-outform', 'DER'])
     require(derived == public_key, 'Signing key does not match the installed public key.')
+    previous_feed = None
+    if args.preserve_missing_platform_from is not None:
+        previous_feed = read_signed_feed(args.preserve_missing_platform_from, args.channel, public_key)
+    windows = asset(args.windows, 'Windows', args)
+    mac = asset(args.mac, 'Mac', args)
+    if previous_feed is not None:
+        if args.windows is None:
+            windows = preserved_asset(previous_feed, 'Windows')
+        if args.mac is None:
+            mac = preserved_asset(previous_feed, 'Mac')
     payload = json.dumps(dict(Schema=1, Channel=args.channel,
-                              Windows=asset(args.windows, 'Windows', args),
-                              Mac=asset(args.mac, 'Mac', args)), ensure_ascii=False,
+                              Windows=windows, Mac=mac), ensure_ascii=False,
                          sort_keys=True, separators=(',', ':')).encode('utf-8')
     signature = openssl(['dgst', '-sha256', '-sign', str(key), '-passin', 'pass:'], payload)
     # Verify against the pin again, including if the key file changed between calls.
-    with tempfile.TemporaryDirectory(prefix='bricklasare-release-') as temporary:
-        public = pathlib.Path(temporary) / 'public.pem'
-        public.write_bytes(b'-----BEGIN RSA PUBLIC KEY-----\n' + base64.b64encode(public_key)
-                           + b'\n-----END RSA PUBLIC KEY-----\n')
-        signature_path = pathlib.Path(temporary) / 'signature'
-        signature_path.write_bytes(signature)
-        openssl(['dgst', '-sha256', '-verify', str(public), '-signature', str(signature_path)], payload)
+    verify_signature(public_key, payload, signature)
     envelope = (b'BRICKLASARE-UPDATE-1\n' + base64.b64encode(payload) + b'\n'
                 + base64.b64encode(signature) + b'\n')
     require(len(envelope) <= 65536, 'Signed feed exceeds the client limit.')
@@ -217,6 +279,8 @@ def main():
     parser.add_argument('--tag', required=True)
     parser.add_argument('--windows', type=pathlib.Path)
     parser.add_argument('--mac', type=pathlib.Path)
+    parser.add_argument('--preserve-missing-platform-from', type=pathlib.Path,
+                        help='verify a prior signed feed and keep its entry for any omitted platform')
     parser.add_argument('--notes', default='Tobtech Brickläsaren: arbetsflöde, felsökning och verifierade uppdateringar.')
     parser.add_argument('--output', required=True, type=pathlib.Path)
     args = parser.parse_args()

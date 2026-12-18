@@ -84,7 +84,7 @@
     }
     internal static class Updates
     {
-        internal const string Current = "3.6.8";
+        internal const string Current = "3.6.9";
         internal const string PublicKey = "<RSAKeyValue><Modulus>n8JTA0cbbRrraGNb11fX4Dyanoa8S9TzTBGl8Edfagx743HROUj9lDCwJvuVF6cNpH4mB2dN33O+XfYKZMrUaJ0K/3Q9gmPLqedlvbpuHWlEaeUzekdT4Npo7EZpwo+Cwcxjlmlahgoll1MkjEu8QERzAQEeuTB4vZCsKdXdYcRlKAQuPEKqCWkiH49prMDvVdqUUYLl2TPLcHPD8MDdkbFh/glWJDTRB1No++PCUU8PVG80X94BnMe1E/+LLyTjxaNYVSsIFZlD9XX3eup7t/UTKUk9RC1u8WY23l74ccXwy71lirntfOFW6MdK4kFsIGOk+2PF/QGwoIcpwfhSt7+Id0y85VGEqe002CngsfxUQ7BkAAAB2+D4vPcU3FBLkleYkG5B+WXasbCslTGFXG+hnFpTU2R5XQECRJ2UXjuJN/lDaw8AE7dwUTTfibfYGs9mAUZ6nECBsL3OmpXtCK9ZyTHx2AWs+hvXP+7hzcluf12K2H4MveyyNcOFSNed</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";
         internal const string Unavailable = "Det gick inte att söka efter uppdateringar. Kontrollera internetanslutningen och försök igen senare. Du kan fortsätta använda Brickläsaren.";
         internal static Version ParseVersion(string value)
@@ -246,6 +246,7 @@
     public sealed partial class ReceptionForm
     {
         private UpdateAsset availableUpdate;
+        private string updateError = "";
         private readonly TableLayoutPanel updateOffer = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, Visible = false, Margin = new Padding(0, 0, 0, 12) };
         private readonly Label updateOfferText = Ui.Label("", 10.5F, false);
         private readonly Button updateNow = Ui.Button("Uppdatera", false);
@@ -264,14 +265,22 @@
         }
         private void SetAvailableUpdate(UpdateAsset asset)
         {
-            availableUpdate = asset; UpdateUpdateOffer();
+            availableUpdate = asset; updateError = ""; UpdateUpdateOffer();
         }
         private void UpdateUpdateOffer()
         {
             bool available = availableUpdate != null && availableUpdate.Channel == workflow.Channel;
-            updateOffer.Visible = available && !updateHandoff;
-            updateNow.Enabled = available && !busy && !updateChecking && !reconnectPending;
-            updateOfferText.Text = available ? "Version " + availableUpdate.Version + " finns tillgänglig." : "";
+            bool retry = !available && !String.IsNullOrEmpty(updateError);
+            bool show = (available || retry) && !updateHandoff && !busy;
+            updateOffer.Visible = show;
+            updateNow.Visible = available || retry;
+            updateNow.Enabled = show && !updateChecking && !reconnectPending;
+            updateNow.Text = available ? "Uppdatera" : "Försök igen";
+            updateOfferText.Text = updateChecking ? "Söker efter uppdatering …" : available ? "Version " + availableUpdate.Version + " finns tillgänglig." : retry ? updateError : "";
+        }
+        private void ShowUpdateError(string message)
+        {
+            availableUpdate = null; updateError = message; UpdateUpdateOffer();
         }
         private bool updateChecking;
         private bool updateHandoff;
@@ -302,8 +311,8 @@
             if (!busy || !updatePanel.Visible) return;
             updateBar.Indeterminate = value.Phase != UpdatePhase.Download;
             updateBar.Percent = value.Percent;
-            updateTitle.Text = value.Phase == UpdatePhase.Download ? "Hämtar uppdatering" : value.Phase == UpdatePhase.Verify ? "Kontrollerar uppdateringen" : "Förbereder installation";
-            updateDetail.Text = value.Phase == UpdatePhase.Download ? value.Detail : value.Phase == UpdatePhase.Verify ? "Kontrollerar att hela filen är hämtad och äkta." : "Appen startas om när uppdateringen är klar. Dina inställningar sparas.";
+            updateTitle.Text = value.Phase == UpdatePhase.Download ? "Hämtar uppdateringen" : value.Phase == UpdatePhase.Verify ? "Kontrollerar uppdateringen" : "Installerar uppdateringen";
+            updateDetail.Text = value.Phase == UpdatePhase.Download ? value.Detail : value.Phase == UpdatePhase.Verify ? "Kontrollerar att hela filen är hämtad och äkta." : "Programmet öppnas igen när det är klart. Dina inställningar sparas.";
             updateBar.AccessibleDescription = updateTitle.Text + ". " + updateDetail.Text;
         }
         private async Task CheckUpdates(bool automatic = false)
@@ -313,17 +322,22 @@
             UpdateAsset asset;
             string channel = workflow.Channel;
             try { asset = await Task.Run(delegate { return Updates.Check(channel); }); }
-            catch (WebException) { if (IsDisposed || Disposing) return; if (!automatic) MessageBox.Show(this, Updates.Unavailable, "Uppdateringar"); return; }
-            catch { if (IsDisposed || Disposing) return; if (!automatic) MessageBox.Show(this, "Uppdateringsinformationen kunde inte verifieras. Ingen fil har installerats.", "Uppdateringar"); return; }
+            catch (WebException) { if (IsDisposed || Disposing) return; ShowUpdateError("Det gick inte att nå GitHub. Kontrollera internet och tryck på Försök igen."); return; }
+            catch { if (IsDisposed || Disposing) return; ShowUpdateError("Uppdateringen kunde inte kontrolleras. Ingen fil installerades. Tryck på Försök igen."); return; }
             finally { updateChecking = false; UpdateUpdateOffer(); }
             if (IsDisposed || busy || workflow.Channel != channel) return;
-            if (asset == null || Updates.ParseVersion(asset.Version) <= Updates.ParseVersion(Updates.Current)) { SetAvailableUpdate(null); if (!automatic) MessageBox.Show(this, "Ingen nyare version finns i vald kanal.", "Uppdateringar"); return; }
+            if (asset == null || Updates.ParseVersion(asset.Version) <= Updates.ParseVersion(Updates.Current))
+            {
+                SetAvailableUpdate(null);
+                if (!automatic) notice.Text = "Brickläsaren är uppdaterad.";
+                return;
+            }
             SetAvailableUpdate(asset);
+            notice.Text = "";
             if (automatic) return;
-            if (MessageBox.Show(this, "Version " + asset.Version + "\r\n\r\n" + asset.Notes + "\r\n\r\nHämta och installera? Appen startas om när uppdateringen är klar. Dina inställningar sparas.", "Uppdatera Brickläsaren", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             bool launched = false;
             try {
-                launched = await RunConfirmedUpdate(channel, ReceptionFiles.DataPath, async delegate(Action<UpdateProgress> progress) {
+                launched = await RunUpdate(channel, ReceptionFiles.DataPath, async delegate(Action<UpdateProgress> progress) {
                     string staged = await Task.Run(delegate { return Updates.Stage(asset, progress); });
                     if (reconnectPending) throw new InvalidOperationException();
                     string shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -331,27 +345,25 @@
                         if (helper == null) throw new IOException("Installationshjälpen kunde inte startas.");
                     updateHandoff = true;
                 });
-            } catch { if (!IsDisposed && !Disposing) MessageBox.Show(this, "Uppdateringen kunde inte förberedas. Nuvarande version finns kvar. Kontrollera internet och att programmappen är skrivbar."); }
+            } catch { if (!IsDisposed && !Disposing) ShowUpdateError("Uppdateringen kunde inte förberedas. Din nuvarande version finns kvar. Kontrollera internet och tryck på Försök igen."); }
             if (launched) Close();
         }
-        private async Task<bool> RunConfirmedUpdate(string channel, string dataDirectory, Func<Action<UpdateProgress>, Task> operation)
+        private async Task<bool> RunUpdate(string channel, string dataDirectory, Func<Action<UpdateProgress>, Task> operation)
         {
-            // A native confirmation dialog pumps messages. Revalidate after it closes,
-            // before claiming busy; declining must never release another operation.
             if (busy || reconnectPending || IsDisposed || Disposing || workflow.Channel != channel || !Updates.SeparateStorage(ReceptionFiles.PackagePath, dataDirectory)) return false;
             SetBusy(true);
             int generation = ++updateProgressGeneration; bool complete = false;
             try
             {
                 ClearResults(); updatePanel.Visible = true; updateBar.Percent = 0; updateBar.Indeterminate = true;
-                updateTitle.Text = "Ansluter till nedladdningen"; updateDetail.Text = "Väntar på uppdateringsfilen …";
-                SetInstruction("UPPDATERAR", "Hämtar en ny version", "Låt programmet arbeta klart. Dina inställningar sparas.", false);
+                updateTitle.Text = "Hämtar uppdateringen"; updateDetail.Text = "Förbereder säker hämtning …";
+                SetInstruction("UPPDATERAR", "Hämtar den nya versionen", "Låt programmet arbeta klart. Dina inställningar sparas och Brickläsaren öppnas igen när uppdateringen är klar.", false);
                 await operation(delegate(UpdateProgress value) { ShowUpdateProgress(value, generation); }); complete = true; return true;
             }
             finally
             {
                 ++updateProgressGeneration; updatePanel.Visible = false; updateBar.Indeterminate = false; if (!updateHandoff) SetBusy(false);
-                if (!complete) SetInstruction("UPPDATERING AVBRUTEN", "Uppdateringen blev inte klar", "Nuvarande version finns kvar. Försök igen när läsaren är klar.", true);
+                if (!complete) SetInstruction("UPPDATERINGEN BLEV INTE KLAR", "Din nuvarande app finns kvar", "Kontrollera internet och tryck på Försök igen.", true);
             }
         }
     }

@@ -212,7 +212,7 @@
         {
             CheckIdentity(); Tlv fw = GetMib("010100");
             if (fw.Tag != 2 || Codec.ToHex(fw.Value) != Firmware) throw new IOException("Läsarens firmware har ändrats. Anslut igen.");
-            if (!Connected || HasPendingRecovery) throw new InvalidOperationException("Återställ läsaren innan ljudet ändras.");
+            if (!Connected || HasPendingRecovery) throw new InvalidOperationException("Avsluta avbruten läsning innan ljudet ändras.");
         }
         internal string InspectReaderSound()
         {

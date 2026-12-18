@@ -1,9 +1,13 @@
-﻿BRICKLÄSAREN – 3.6.8
+﻿BRICKLÄSAREN – 3.6.9
 
 1. Packa upp hela zip-filen i en egen mapp.
 2. Starta Starta-Bricklasaren.cmd.
 3. Välj passersystem första gången och klicka Spara och börja.
 4. Klicka Läs bricka och följ anvisningarna i fönstret.
+
+Om en läsning avbryts: lyft bort brickan och klicka på Avsluta avbruten läsning.
+Programmet återställer bara tillfälliga läsinställningar. Firmware ändras inte.
+När en appuppdatering finns visas Uppdatera direkt i huvudfönstret.
 
 Valet sparas direkt för ditt Windows-konto och används vid nästa start.
 Ändra det under Hjälp > Inställningar – Välj passersystem.

@@ -225,7 +225,7 @@
                 Check(Field<Label>(form, "instruction").Text == "Läs en ny bricka" && Field<Button>(form, "read").Focused, "Clear returns to the ready step and keyboard action");
                 SetField(form, "reader", null); SetField(form, "outputProtected", false);
                 Call(form, "SetBusy", true); Call(form, "SetBusy", false);
-                Check(Field<Button>(form, "setup").Focused, "Failed connection focuses the available connection action");
+                Check(Field<Button>(form, "reconnect").Focused, "Failed connection focuses the available retry action");
             }
             Render(ReaderPreview(directory, FormatProfiles.Combo), "arbetsyta-klar");
             using (System.Threading.CancellationTokenSource cancellation = new System.Threading.CancellationTokenSource())
@@ -237,9 +237,9 @@
             }
             ReceptionForm complete = ReaderPreview(directory, FormatProfiles.Combo); PreviewResults(complete, "102700513", "051501029"); Render(complete, "arbetsyta-resultat");
             ReceptionForm problem = ReaderPreview(directory, FormatProfiles.Combo); SetField(problem, "outputProtected", false);
-            Field<Label>(problem, "connection").Text = "Läsaren behöver återställas";
-            Call(problem, "SetInstruction", "HJÄLP BEHÖVS", "Läsaren behöver återställas", "Låt USB-kabeln sitta i. Välj Hjälp och be IT hjälpa dig innan nästa bricka.", true);
-            Call(problem, "UpdateButtons"); Render(problem, "arbetsyta-hjalp-behovs");
+            Field<Label>(problem, "connection").Text = "Avbruten läsning";
+            Call(problem, "SetInstruction", "LÄSNINGEN BLEV INTE KLAR", "Lyft bort brickan", "Låt USB-kabeln sitta kvar. Tryck på Avsluta avbruten läsning.", true);
+            Call(problem, "UpdateButtons"); Render(problem, "arbetsyta-avbruten-lasning");
             ReceptionForm rco = ReaderPreview(directory, FormatProfiles.Rco); PreviewResults(rco, "102700513", "0016909060"); Render(rco, "arbetsyta-rco");
             ReceptionForm vaka = ReaderPreview(directory, FormatProfiles.Axema); PreviewResults(vaka, "00123456789012", "—"); Render(vaka, "arbetsyta-vaka");
             ReceptionForm small = ReaderPreview(directory, FormatProfiles.Combo); small.ClientSize = new Size(800, 600); PreviewResults(small, "102700513", "051501029");
@@ -296,9 +296,9 @@
                 Check((bool)Call(form, "get_HasResults") && Field<Label>(form, "instruction").Text == "Läsningen är klar", "Healthy completion still publishes the validated numbers");
             }
         }
-        private static System.Threading.Tasks.Task<bool> ConfirmedUpdate(ReceptionForm form, string directory, Func<Action<UpdateProgress>, System.Threading.Tasks.Task> operation)
+        private static System.Threading.Tasks.Task<bool> StartUpdate(ReceptionForm form, string directory, Func<Action<UpdateProgress>, System.Threading.Tasks.Task> operation)
         {
-            return (System.Threading.Tasks.Task<bool>)Call(form, "RunConfirmedUpdate", Field<WorkflowSettings>(form, "workflow").Channel, directory, operation);
+            return (System.Threading.Tasks.Task<bool>)Call(form, "RunUpdate", Field<WorkflowSettings>(form, "workflow").Channel, directory, operation);
         }
         private static void ExerciseConfirmedOperations(string directory)
         {
@@ -330,19 +330,19 @@
                 int calls = 0;
                 Func<Action<UpdateProgress>, System.Threading.Tasks.Task> work = delegate(Action<UpdateProgress> progress) { calls++; return System.Threading.Tasks.Task.FromResult(true); };
                 Call(form, "SetBusy", true);
-                Check(!ConfirmedUpdate(form, directory, work).Result && calls == 0 && Field<bool>(form, "busy"), "Update confirmation does not take busy ownership from reconnect");
+                Check(!StartUpdate(form, directory, work).Result && calls == 0 && Field<bool>(form, "busy"), "Update start does not take busy ownership from reconnect");
                 Call(form, "SetBusy", false); SetField(form, "reconnectPending", true);
-                Check(!ConfirmedUpdate(form, directory, work).Result && calls == 0 && !Field<bool>(form, "busy"), "Update confirmation rejects a newly pending reconnect");
+                Check(!StartUpdate(form, directory, work).Result && calls == 0 && !Field<bool>(form, "busy"), "Update start rejects a newly pending reconnect");
                 SetField(form, "reconnectPending", false);
-                string pending = Path.Combine(directory, "usb-pending-confirmation.json"); File.WriteAllText(pending, "synthetic");
-                Check(ConfirmedUpdate(form, directory, work).Result && calls == 1 && File.ReadAllText(pending) == "synthetic", "Saved recovery permits an idle update without modifying its journal"); File.Delete(pending);
-                Check(ConfirmedUpdate(form, directory, work).Result && calls == 2 && !Field<bool>(form, "busy"), "Offline update needs no reader and releases its own busy state");
+                string pending = Path.Combine(directory, "usb-pending-update.json"); File.WriteAllText(pending, "synthetic");
+                Check(StartUpdate(form, directory, work).Result && calls == 1 && File.ReadAllText(pending) == "synthetic", "Saved recovery permits an idle update without modifying its journal"); File.Delete(pending);
+                Check(StartUpdate(form, directory, work).Result && calls == 2 && !Field<bool>(form, "busy"), "Offline update needs no reader and releases its own busy state");
                 System.Threading.Tasks.TaskCompletionSource<bool> gate = new System.Threading.Tasks.TaskCompletionSource<bool>();
                 Action<UpdateProgress> late = null;
-                System.Threading.Tasks.Task<bool> running = ConfirmedUpdate(form, directory, delegate(Action<UpdateProgress> progress) { late = progress; return gate.Task; });
+                System.Threading.Tasks.Task<bool> running = StartUpdate(form, directory, delegate(Action<UpdateProgress> progress) { late = progress; return gate.Task; });
                 Check(!running.IsCompleted && Field<bool>(form, "busy"), "Asynchronous preparation retains its busy ownership");
                 SetField(form, "reconnectPending", true);
-                Check(!ConfirmedUpdate(form, directory, work).Result && calls == 2 && Field<bool>(form, "busy"), "A rejected second update cannot release the active operation");
+                Check(!StartUpdate(form, directory, work).Result && calls == 2 && Field<bool>(form, "busy"), "A rejected second update cannot release the active operation");
                 gate.SetException(new IOException("synthetic download failure")); Application.DoEvents();
                 Check(running.IsCompleted, "The failed update continuation completes on the UI thread");
                 bool failed = false; try { running.GetAwaiter().GetResult(); } catch (IOException) { failed = true; }
@@ -354,7 +354,7 @@
             using (ReceptionForm form = new ReceptionForm(true, directory))
             {
                 form.Show(); Application.DoEvents();
-                var result = ConfirmedUpdate(form, directory, delegate(Action<UpdateProgress> progress) {
+                var result = StartUpdate(form, directory, delegate(Action<UpdateProgress> progress) {
                     SetField(form, "updateHandoff", true);
                     return System.Threading.Tasks.Task.FromResult(true);
                 });

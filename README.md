@@ -28,7 +28,7 @@ Standard formats work without a reference tag. A previously verified local overr
 - **Rensa** clears the visible result without starting another read. It only clears the clipboard if it still contains the app's own last copied text.
 - Guided connection diagnostics and a report that excludes tag numbers, private profiles and secrets.
 - USB changes and wake events invalidate old results and schedule a fresh connection check after ongoing recovery has finished.
-- Signed update feeds with stable and preview channels. Checking never installs silently. See [Updates/README.md](Updates/README.md).
+- Signed update feeds with stable and preview channels. When a new version is found, **Uppdatera** appears in the main window; one click starts installation and shows progress. See [Updates/README.md](Updates/README.md).
 
 Local settings, recovery journals, reader profiles, logos and logs stay outside the source and release packages. The Windows data path remains `%LOCALAPPDATA%\Tobtech\Omnikey-RCO-v2` for compatibility; Mac uses `~/Library/Application Support/Tobtech/Bricklasaren`.
 
@@ -62,3 +62,5 @@ Version 3.6.6 corrects the Gen1 repeat-byte validation: all documented values 0�
 Version 3.6.7 allows idle application updates with saved reader recovery. The installer holds the application lock, creates a bounded private byte-for-byte backup of all local JSON settings, verifies that original settings remain unchanged, and replaces only the separate program folder. Active reader operations remain blocked during updates. Reader recovery files are never deleted or hidden. Already-blocked versions through 3.6.6 need one manual installation because their old gate runs before downloading the fixed updater.
 
 Version 3.6.8 separates installer preflight from the interactive regression suite. The historical `-SelfTestOnly` / `--self-test` installer arguments now compile/load and validate the package without opening application windows or touching readers or local settings. Full CI/IT suites use `-FullSelfTest` / `--full-self-test`. This compatibility also applies when an older helper installs 3.6.8. Windows restart claims the released application mutex correctly, and the updater hands off without reopening reader controls. A new-version announcement includes an **Uppdatera** button in the main window on both platforms; no IT settings are needed to download it.
+
+Version 3.6.9 makes recovery from an interrupted Windows read available in the main window. The receptionist removes the tag and presses **Avsluta avbruten läsning**; the app restores only temporary read settings and checks the reader again. A **Försök ansluta igen** action handles common connection failures. When a signed update is available, **Uppdatera** downloads and installs it with one click and a progress bar, without an extra confirmation window. The reader's firmware is unchanged.
