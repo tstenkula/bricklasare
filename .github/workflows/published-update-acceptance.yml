@@ -25,12 +25,13 @@ on:
           - stable-3.6.6
           - preview-3.6.6
           - stable-3.6.8
+          - stable-3.6.9
           - preview-3.6.8
           - stable-3.6.7
           - preview-3.6.7
-  # PRs replay all three immutable published historical cases. New 3.6.8
-  # cases require public assets and are dispatched with case=latest after
-  # release publication, before activating the new feeds on main.
+  # PRs replay immutable published historical cases. After the Windows
+  # 3.6.9 release is public, dispatch stable-3.6.9 on Windows before enabling
+  # the new stable feed; the Mac stable entry remains at 3.6.8.
   pull_request:
     paths:
       - tools/test-published-update.ps1
@@ -44,6 +45,7 @@ on:
       - tools/fixtures/published-stable-3.6.6.feed
       - tools/fixtures/published-preview-3.6.6.feed
       - tools/fixtures/published-stable-3.6.8.feed
+      - tools/fixtures/published-stable-3.6.9.feed
       - tools/fixtures/published-preview-3.6.8.feed
       - tools/fixtures/published-stable-3.6.7.feed
       - tools/fixtures/published-preview-3.6.7.feed
@@ -65,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: ${{ fromJSON(inputs.case == 'stable-3.6.8' && '["stable-3.6.8"]' || inputs.case == 'preview-3.6.8' && '["preview-3.6.8"]' || inputs.case == 'stable-3.6.7' && '["stable-3.6.7"]' || inputs.case == 'preview-3.6.7' && '["preview-3.6.7"]' || inputs.case == 'stable-3.6.6' && '["stable-3.6.6"]' || inputs.case == 'preview-3.6.6' && '["preview-3.6.6"]' || inputs.case == 'stable-3.6.5' && '["stable-3.6.5"]' || inputs.case == 'preview-3.6.5' && '["preview-3.6.5"]' || inputs.case == 'latest' && '["stable-3.6.8","preview-3.6.8"]' || inputs.case == 'stable-3.6.4' && '["stable-3.6.4"]' || inputs.case == 'preview-3.6.4' && '["preview-3.6.4"]' || inputs.case == 'all' && '["historical","stable-3.6.1","stable-3.6.2","stable-3.6.4","preview-3.6.4","stable-3.6.5","preview-3.6.5","stable-3.6.6","preview-3.6.6","stable-3.6.7","preview-3.6.7","stable-3.6.8","preview-3.6.8"]' || inputs.case == 'historical' && '["historical"]' || inputs.case == 'stable-3.6.1' && '["stable-3.6.1"]' || inputs.case == 'stable-3.6.2' && '["stable-3.6.2"]' || '["historical","stable-3.6.1","stable-3.6.2"]') }}
+        case: ${{ fromJSON(inputs.case == 'stable-3.6.9' && '["stable-3.6.9"]' || inputs.case == 'stable-3.6.8' && '["stable-3.6.8"]' || inputs.case == 'preview-3.6.8' && '["preview-3.6.8"]' || inputs.case == 'stable-3.6.7' && '["stable-3.6.7"]' || inputs.case == 'preview-3.6.7' && '["preview-3.6.7"]' || inputs.case == 'stable-3.6.6' && '["stable-3.6.6"]' || inputs.case == 'preview-3.6.6' && '["preview-3.6.6"]' || inputs.case == 'stable-3.6.5' && '["stable-3.6.5"]' || inputs.case == 'preview-3.6.5' && '["preview-3.6.5"]' || inputs.case == 'latest' && '["stable-3.6.9"]' || inputs.case == 'stable-3.6.4' && '["stable-3.6.4"]' || inputs.case == 'preview-3.6.4' && '["preview-3.6.4"]' || inputs.case == 'all' && '["historical","stable-3.6.1","stable-3.6.2","stable-3.6.4","preview-3.6.4","stable-3.6.5","preview-3.6.5","stable-3.6.6","preview-3.6.6","stable-3.6.7","preview-3.6.7","stable-3.6.8","preview-3.6.8","stable-3.6.9"]' || inputs.case == 'historical' && '["historical"]' || inputs.case == 'stable-3.6.1' && '["stable-3.6.1"]' || inputs.case == 'stable-3.6.2' && '["stable-3.6.2"]' || '["historical","stable-3.6.1","stable-3.6.2"]') }}
     steps:
       - name: Check out acceptance tools
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,7 +89,7 @@ jobs:
 
   macos:
     name: Published Mac ${{ matrix.case }}
-    if: github.repository == 'tstenkula/bricklasare' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == 'tstenkula/bricklasare' && github.event.pull_request.base.repo.full_name == 'tstenkula/bricklasare' && github.head_ref != '')) && inputs.platform != 'windows'
+    if: github.repository == 'tstenkula/bricklasare' && (github.event_name == 'workflow_dispatch' || (github.event.pull_request.head.repo.full_name == 'tstenkula/bricklasare' && github.event.pull_request.base.repo.full_name == 'tstenkula/bricklasare' && github.head_ref != '')) && inputs.case != 'stable-3.6.9' && inputs.platform != 'windows'
     runs-on: macos-26
     timeout-minutes: 15
     strategy:

@@ -4,7 +4,7 @@ param(
     [switch]$InstallOnDisposableRunner,
     [switch]$UseCurrentRecoveryHelper,
     [string]$OutputDirectory,
-    [ValidateSet('historical', 'stable-3.6.1', 'stable-3.6.2', 'stable-3.6.4', 'preview-3.6.4', 'stable-3.6.5', 'preview-3.6.5', 'stable-3.6.6', 'preview-3.6.6', 'stable-3.6.7', 'preview-3.6.7', 'stable-3.6.8', 'preview-3.6.8')][string]$Case = 'historical'
+    [ValidateSet('historical', 'stable-3.6.1', 'stable-3.6.2', 'stable-3.6.4', 'preview-3.6.4', 'stable-3.6.5', 'preview-3.6.5', 'stable-3.6.6', 'preview-3.6.6', 'stable-3.6.7', 'preview-3.6.7', 'stable-3.6.8', 'preview-3.6.8', 'stable-3.6.9')][string]$Case = 'historical'
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -121,6 +121,18 @@ if ($Case -ceq 'stable-3.6.8' -or $Case -ceq 'preview-3.6.8') {
     if (-not (Test-Path -LiteralPath $fixture -PathType Leaf)) { throw 'The reviewed signed fixture is required.' }
     $fixtureFile = Get-Item -LiteralPath $fixture -Force
     if ($fixtureFile.Length -lt 1 -or $fixtureFile.Length -gt 65536 -or ($fixtureFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Invalid signed fixture file.' }
+}
+if ($Case -ceq 'stable-3.6.9') {
+    $sourceVersion = '3.6.8'; $targetVersion = '3.6.9'; $channel = 'stable'
+    $sourceTag = 'v3.6.8'; $targetTag = 'v3.6.9'
+    $oldSize = 257455; $newSize = $null
+    $oldHash = 'bf51ae91037778c23838ca58e2e18796d8d986062398a2be78f36cf79f48d5f4'
+    $helperHash = '88435d2d8f4178cd68c51d2e493d992f6d338ee599334f3adc789585953a2e53'
+    $newHash = $null; $feedHash = $null
+    $fixture = Join-Path $PSScriptRoot 'fixtures\published-stable-3.6.9.feed'
+    if (-not (Test-Path -LiteralPath $fixture -PathType Leaf)) { throw 'The reviewed signed 3.6.9 stable fixture is required.' }
+    $fixtureFile = Get-Item -LiteralPath $fixture -Force
+    if ($fixtureFile.Length -lt 1 -or $fixtureFile.Length -gt 65536 -or ($fixtureFile.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Invalid stable fixture file.' }
 }
 $oldUrl = $releaseBase + $sourceTag + '/Bricklasaren-' + $sourceVersion + '-Windows.zip'
 $newUrl = $releaseBase + $targetTag + '/Bricklasaren-' + $targetVersion + '-Windows.zip'
@@ -283,7 +295,7 @@ try {
             'lasarljud-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA.json' = '{"Schema":1,"ReaderId":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","Firmware":"00000000","Original":"000000000000000000000000000000000000000000000000000000000000000000000000000000"}'
             'acceptance-sentinel.txt' = 'Synthetic acceptance settings; no reader or card data.'
         }
-        if ($targetVersion -ceq '3.6.5' -or $targetVersion -ceq '3.6.6' -or $targetVersion -ceq '3.6.7' -or $targetVersion -ceq '3.6.8') {
+        if ($targetVersion -ceq '3.6.5' -or $targetVersion -ceq '3.6.6' -or $targetVersion -ceq '3.6.7' -or $targetVersion -ceq '3.6.8' -or $targetVersion -ceq '3.6.9') {
             $sentinels['lasarljud-BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.json'] = ('{"Schema":2,"ReaderId":"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB","Firmware":"04020100","Protocol":"Gen1WebSequences-v1","TableLength":143,"Original":"' + ('00' * 52) + '"}')
         }
         if ($UseCurrentRecoveryHelper -or [version]$sourceVersion -ge [version]'3.6.7') {
@@ -295,7 +307,7 @@ try {
         foreach ($name in $sentinels.Keys) { [IO.File]::WriteAllText((Join-Path $data $name), $sentinels[$name], $utf8) }
         $settingsBefore = File-Manifest $data
         [IO.File]::WriteAllText((Join-Path $target 'old-install-sentinel.txt'), 'Retain the complete old installation.', $utf8)
-        if ($targetVersion -ceq '3.6.4' -or $targetVersion -ceq '3.6.5' -or $targetVersion -ceq '3.6.6' -or $targetVersion -ceq '3.6.7' -or $targetVersion -ceq '3.6.8') {
+        if ($targetVersion -ceq '3.6.4' -or $targetVersion -ceq '3.6.5' -or $targetVersion -ceq '3.6.6' -or $targetVersion -ceq '3.6.7' -or $targetVersion -ceq '3.6.8' -or $targetVersion -ceq '3.6.9') {
             $oldLauncher = Join-Path $target 'Starta-Bricklasaren.cmd'
             Set-Content -LiteralPath $oldLauncher -Stream Zone.Identifier -Value @('[ZoneTransfer]', 'ZoneId=3') -Encoding ASCII
             Confirm ((Get-Content -LiteralPath $oldLauncher -Stream Zone.Identifier) -contains 'ZoneId=3') 'Old launcher has a synthetic browser download marker'
@@ -403,7 +415,7 @@ namespace Tobtech.Acceptance {
         Confirm (Same-Manifest $newFiles (File-Manifest $target)) ('Installed files exactly match the published ' + $targetVersion + ' ZIP')
         $backups = @(Get-ChildItem -LiteralPath $work -Directory | Where-Object { $_.Name -like 'installed app.previous-*' })
         Confirm ($backups.Count -eq 1 -and (Same-Manifest $oldFiles (File-Manifest $backups[0].FullName))) 'Previous installation is preserved byte for byte as a backup'
-        if ($targetVersion -ceq '3.6.4' -or $targetVersion -ceq '3.6.5' -or $targetVersion -ceq '3.6.6' -or $targetVersion -ceq '3.6.7' -or $targetVersion -ceq '3.6.8') {
+        if ($targetVersion -ceq '3.6.4' -or $targetVersion -ceq '3.6.5' -or $targetVersion -ceq '3.6.6' -or $targetVersion -ceq '3.6.7' -or $targetVersion -ceq '3.6.8' -or $targetVersion -ceq '3.6.9') {
             $newLauncher = Join-Path $target 'Starta-Bricklasaren.cmd'
             Confirm (@(Get-Item -LiteralPath $newLauncher -Stream Zone.Identifier -ErrorAction SilentlyContinue).Count -eq 0) 'Verified replacement creates a fresh launcher without inheriting the old download marker'
             $previousLauncher = Join-Path $backups[0].FullName 'Starta-Bricklasaren.cmd'
