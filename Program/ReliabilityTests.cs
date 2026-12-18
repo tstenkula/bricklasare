@@ -236,10 +236,11 @@
                 Render(reading, "arbetsyta-laser");
             }
             ReceptionForm complete = ReaderPreview(directory, FormatProfiles.Combo); PreviewResults(complete, "102700513", "051501029"); Render(complete, "arbetsyta-resultat");
-            ReceptionForm problem = ReaderPreview(directory, FormatProfiles.Combo); SetField(problem, "outputProtected", false);
-            Field<Label>(problem, "connection").Text = "Avbruten läsning";
-            Call(problem, "SetInstruction", "LÄSNINGEN BLEV INTE KLAR", "Lyft bort brickan", "Låt USB-kabeln sitta kvar. Tryck på Avsluta avbruten läsning.", true);
-            Call(problem, "UpdateButtons"); Render(problem, "arbetsyta-avbruten-lasning");
+            string interruptedDirectory = Path.Combine(directory, "interrupted-read");
+            ReceptionForm problem = ReaderPreview(interruptedDirectory, FormatProfiles.Combo); SetField(problem, "outputProtected", false);
+            ReaderClient interruptedReader = Field<ReaderClient>(problem, "reader");
+            File.WriteAllText(Path.Combine(interruptedDirectory, "aterstall-" + interruptedReader.ReaderId + ".json"), "{}");
+            Call(problem, "ReadyMessage"); Call(problem, "UpdateButtons"); Render(problem, "arbetsyta-avbruten-lasning");
             ReceptionForm rco = ReaderPreview(directory, FormatProfiles.Rco); PreviewResults(rco, "102700513", "0016909060"); Render(rco, "arbetsyta-rco");
             ReceptionForm vaka = ReaderPreview(directory, FormatProfiles.Axema); PreviewResults(vaka, "00123456789012", "—"); Render(vaka, "arbetsyta-vaka");
             ReceptionForm small = ReaderPreview(directory, FormatProfiles.Combo); small.ClientSize = new Size(800, 600); PreviewResults(small, "102700513", "051501029");
