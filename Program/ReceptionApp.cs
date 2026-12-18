@@ -192,6 +192,9 @@ namespace Tobtech.OmnikeyRco
         private CancellationTokenSource cancellation;
         private bool busy;
         private bool cancelling;
+        private bool recoveryFailed;
+        private bool recoveryRunning;
+        private bool connectionCheckRunning;
         private bool reference;
         private bool profileChosen;
         private bool outputProtected;
@@ -223,6 +226,8 @@ namespace Tobtech.OmnikeyRco
         private readonly UiCard statusPanel = new UiCard();
         private readonly Button read = Ui.Button("Läs bricka", true);
         private readonly Button cancel = Ui.Button("Avbryt", false);
+        private readonly Button recover = Ui.Button("Avsluta avbruten läsning", true);
+        private readonly Button reconnect = Ui.Button("Försök ansluta igen", true);
         private readonly Button copyM = Ui.Button("Kopiera till eget system", false);
         private readonly Button copyE = Ui.Button("Kopiera till hyresvärden", false);
         private readonly Button copyBoth = Ui.Button("Kopiera båda numren", false);
@@ -247,7 +252,7 @@ namespace Tobtech.OmnikeyRco
 
             string iconPath = Path.Combine(ReceptionFiles.PackagePath, "Program", "Bricklasaren.ico");
             if (File.Exists(iconPath)) { try { using (Icon source = new Icon(iconPath)) appIcon = (Icon)source.Clone(); Icon = appIcon; } catch (ArgumentException) { } catch (IOException) { } catch (UnauthorizedAccessException) { } }
-            Text = "Brickläsaren · 3.6.8";
+            Text = "Brickläsaren · 3.6.9";
             Font = Ui.GetFont(10F); ForeColor = Ui.Ink; BackColor = Ui.Paper;
             AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96F, 96F);
             StartPosition = FormStartPosition.CenterScreen;
@@ -283,10 +288,14 @@ namespace Tobtech.OmnikeyRco
             FlowLayoutPanel actions = Ui.Row(); actions.FlowDirection = FlowDirection.TopDown; actions.WrapContents = false;
             actions.Dock = DockStyle.None; actions.Anchor = AnchorStyles.Right; actions.Margin = new Padding(20, 0, 0, 0); actions.TabIndex = 0;
             read.MinimumSize = new Size(200, 44); cancel.MinimumSize = new Size(200, 44); setup.MinimumSize = new Size(200, 44);
+            recover.MinimumSize = new Size(200, 44); reconnect.MinimumSize = new Size(200, 44);
             read.Margin = new Padding(0); cancel.Margin = new Padding(0, 8, 0, 0); setup.Margin = new Padding(0, 8, 0, 0);
-            read.TabIndex = 0; cancel.TabIndex = 1; setup.TabIndex = 2;
+            recover.Margin = new Padding(0, 8, 0, 0); reconnect.Margin = new Padding(0, 8, 0, 0);
+            read.TabIndex = 0; cancel.TabIndex = 1; setup.TabIndex = 2; recover.TabIndex = 3; reconnect.TabIndex = 4;
             read.AccessibleDescription = "Starta en läsning med Ctrl+R."; cancel.AccessibleDescription = "Avbryt läsningen med Escape.";
-            actions.Controls.Add(read); actions.Controls.Add(cancel); actions.Controls.Add(setup); statusPanel.Controls.Add(actions, 1, 0); Ui.Add(root, statusPanel);
+            recover.AccessibleDescription = "Lyft bort brickan och välj knappen. Programmet avslutar den avbrutna läsningen och kontrollerar läsaren.";
+            reconnect.AccessibleDescription = "Kontrollera anslutningen och förbered läsaren igen.";
+            actions.Controls.Add(read); actions.Controls.Add(cancel); actions.Controls.Add(setup); actions.Controls.Add(recover); actions.Controls.Add(reconnect); statusPanel.Controls.Add(actions, 1, 0); Ui.Add(root, statusPanel);
             InitializeUpdateProgress(root);
             TableLayoutPanel resultHeader = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 3, Margin = new Padding(0, 0, 0, 8), TabIndex = 2 };
             resultHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -312,6 +321,8 @@ namespace Tobtech.OmnikeyRco
             };
             help.Click += async delegate { await ShowHelp(); };
             setup.Click += async delegate { await SetupReader(); };
+            recover.Click += async delegate { await Recover(); };
+            reconnect.Click += async delegate { await ConnectReader(); };
             read.Click += async delegate { await Scan(false); };
             cancel.Click += delegate { RequestCancel(); };
             copyM.Click += delegate { Copy(mr.Text, "Numret är kopierat."); };
@@ -348,7 +359,7 @@ namespace Tobtech.OmnikeyRco
                 e.Cancel = true; RequestCancel();
                 notice.Text = "Låt programmet arbeta klart. Stäng sedan fönstret igen.";
             };
-            log.Add("Receptionsgränssnitt 3.6.8 (PowerShell). Lokal diagnostik utan råa kortdata.");
+            log.Add("Receptionsgränssnitt 3.6.9 (PowerShell). Lokal diagnostik utan råa kortdata.");
             ApplyAppearance(); ApplyModeUi(); UpdateButtons(); ResumeLayout(true);
             if (previewOnly) connection.Text = "Förhandsvisning · ingen läsarkontakt";
         }
@@ -482,7 +493,14 @@ namespace Tobtech.OmnikeyRco
         private bool IsReady { get { return !reconnectPending && profileChosen && outputProtected && reader != null && reader.CanRead && !reader.HasPendingRecovery; } }
         private void UpdateButtons()
         {
-            setup.Visible = reader == null; setup.Enabled = !busy;
+            bool pendingRecovery = reader != null && reader.HasPendingRecovery;
+            setup.Visible = reader == null && !profileChosen; setup.Enabled = !busy;
+            recover.Visible = pendingRecovery; recover.Enabled = pendingRecovery && !busy && !reconnectPending;
+            recover.Text = recoveryRunning ? "Arbetar…" : recoveryFailed ? "Försök igen" : "Avsluta avbruten läsning";
+            reconnect.Visible = profileChosen && !reconnectPending && !pendingRecovery && (reader == null || !outputProtected);
+            reconnect.Enabled = reconnect.Visible && !busy;
+            reconnect.Text = connectionCheckRunning ? "Ansluter…" : "Försök ansluta igen";
+            read.Visible = profileChosen && reader != null && outputProtected && !pendingRecovery;
             read.Enabled = !busy && IsReady; read.Text = HasResults ? "Läs nästa bricka" : "Läs bricka";
             read.AccessibleName = read.Text;
             cancel.Visible = busy && cancellation != null; cancel.Enabled = cancel.Visible && !cancelling;
@@ -503,7 +521,9 @@ namespace Tobtech.OmnikeyRco
         private void FocusAction()
         {
             if (!Visible || !ContainsFocus) return;
-            if (read.Enabled) read.Focus();
+            if (recover.Enabled) recover.Focus();
+            else if (reconnect.Enabled) reconnect.Focus();
+            else if (read.Enabled) read.Focus();
             else if (setup.Visible && setup.Enabled) setup.Focus();
             else if (help.Enabled) help.Focus();
         }
@@ -572,13 +592,13 @@ namespace Tobtech.OmnikeyRco
             }
             else if (reader.HasPendingRecovery)
             {
-                connection.Text = "Läsaren behöver återställas";
-                SetInstruction("HJÄLP BEHÖVS", "En läsning blev inte avslutad", "Låt läsaren vara inkopplad. Välj Hjälp och be IT återställa den.", true);
+                connection.Text = "Avbruten läsning";
+                SetInstruction("LÄSNINGEN BLEV INTE KLAR", "Lyft bort brickan", "Låt USB-kabeln sitta kvar. Tryck på Avsluta avbruten läsning. Programmet återställer bara tillfälliga läsinställningar; läsarens vanliga inställningar bevaras och firmware ändras inte.", true);
             }
             else if (!outputProtected)
             {
-                connection.Text = "Läsaren är inte färdig att användas";
-                SetInstruction("FÖRBEREDELSE KRÄVS", "Läsaren behöver förberedas", "Välj Hjälp och Försök ansluta igen. Läsning blir tillgänglig när skyddet mot tangentbordsinmatning är klart.", true);
+                connection.Text = "Anslutningen behöver kontrolleras";
+                SetInstruction("ANSLUTNINGEN BEHÖVER KONTROLLERAS", "Låt USB-kabeln sitta i", "Tryck på Försök ansluta igen. Programmet kontrollerar och förbereder läsaren automatiskt.", true);
             }
             else if (!profileChosen)
             {
@@ -611,6 +631,7 @@ namespace Tobtech.OmnikeyRco
         private async Task ConnectReader()
         {
             if (busy) return;
+            connectionCheckRunning = true;
             reconnectPending = false; reconnectTimer.Stop();
             ClearResults(); reader = null; readerSound = null; outputProtected = false; SetBusy(true); connection.Text = "Ansluter läsaren …";
             SetInstruction("ANSLUTER", "Kontrollerar läsaren", "Låt USB-kabeln sitta i. Du behöver inte lägga på någon bricka ännu.", false);
@@ -643,6 +664,7 @@ namespace Tobtech.OmnikeyRco
                     }
                 }
                 if (outputProtected && !reader.HasPendingRecovery) { try { readerSound = await Task.Run(delegate { return candidate.ReadReaderSound(); }); } catch (NotSupportedException) { readerSound = null; } catch (Exception soundError) { readerSound = null; SaveError(soundError, ConnectionPhase.ReadSoundState); } }
+                if (outputProtected && !reader.HasPendingRecovery) recoveryFailed = false;
                 phase = ConnectionPhase.SavePreferences;
                 ReceptionFiles.SaveAddress(address); ReadyMessage();
             }
@@ -654,15 +676,15 @@ namespace Tobtech.OmnikeyRco
                 if (reader == null)
                 {
                     connection.Text = "Ingen läsare är ansluten";
-                    SetInstruction("INGEN KONTAKT", "Kontrollera USB-kabeln", "Välj Hjälp och Försök ansluta igen. Kontakta IT om det inte hjälper.", true);
+                    SetInstruction("INGEN KONTAKT", "Kontrollera USB-kabeln", "Låt kabeln sitta i och tryck på Försök ansluta igen. Öppna Hjälp om anslutningsguiden behövs.", true);
                 }
                 else
                 {
                     connection.Text = "Läsaren kunde inte förberedas";
-                    SetInstruction("FÖRBEREDELSEN ÄR INTE KLAR", "Låt läsaren vara inkopplad", "Spara en felrapport via Hjälp och kontakta IT. Rapporten visar var förberedelsen stoppades. Inga brickor kan skannas ännu.", true);
+                    SetInstruction("FÖRBEREDELSEN ÄR INTE KLAR", "Låt läsaren vara inkopplad", "Tryck på Försök ansluta igen. Programmet kontrollerar läsaren på nytt. Om felet kommer tillbaka kan du spara en felrapport under Hjälp.", true);
                 }
             }
-            finally { SetBusy(false); }
+            finally { connectionCheckRunning = false; SetBusy(false); }
         }
         private async Task SetupReader()
         {
@@ -735,13 +757,13 @@ namespace Tobtech.OmnikeyRco
             {
                 ClearResults(); SaveError(ex);
                 if (!(ex is TimeoutException)) outputProtected = false;
-                connection.Text = active.HasPendingRecovery ? "Läsaren behöver återställas" : "Läsningen blev inte klar";
+                connection.Text = active.HasPendingRecovery ? "Avbruten läsning" : "Läsningen blev inte klar";
                 if (active.HasPendingRecovery)
-                    SetInstruction("HJÄLP BEHÖVS", "Läsaren behöver återställas", "Låt USB-kabeln sitta i. Välj Hjälp och be IT hjälpa dig innan nästa bricka.", true);
+                    SetInstruction("LÄSNINGEN BLEV INTE KLAR", "Lyft bort brickan", "Låt USB-kabeln sitta kvar. Tryck på Avsluta avbruten läsning. Programmet återställer bara tillfälliga läsinställningar; läsarens vanliga inställningar bevaras och firmware ändras inte.", true);
                 else if (ex is TimeoutException)
                     SetInstruction("FÖRSÖK IGEN", "Ingen bricka kunde läsas klart", "Håll en bricka i taget nära läsaren och följ stegen. Klicka på Läs bricka för ett nytt försök.", true);
                 else
-                    SetInstruction("FÖRSÖK IGEN", "Brickan kunde inte läsas klart", "Lyft bort brickan. Välj Hjälp och Försök ansluta igen för att förbereda läsaren på nytt.", true);
+                    SetInstruction("FÖRSÖK IGEN", "Brickan kunde inte läsas klart", "Lyft bort brickan och tryck på Försök ansluta igen. Programmet kontrollerar och förbereder läsaren på nytt.", true);
             }
             finally
             {
@@ -827,17 +849,28 @@ namespace Tobtech.OmnikeyRco
         {
             if (busy || reader == null || !reader.HasPendingRecovery) return;
             ReaderClient active = reader;
-            if (MessageBox.Show(this, "Ta bort alla brickor och låt USB-kabeln sitta i. Återställa läsaren nu?", "Återställ läsaren", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK) return;
             if (!TryBeginReaderOperation(active, true)) return;
+            recoveryRunning = true; UpdateButtons();
             try
             {
-                ClearResults(); outputProtected = false; SetInstruction("ÅTERSTÄLLER", "Håll brickorna borta", "Låt läsaren vara inkopplad tills detta är klart.", false);
+                recoveryFailed = false;
+                ClearResults(); outputProtected = false; SetInstruction("AVSLUTAR LÄSNINGEN", "Låt brickorna vara borta", "Programmet återställer bara tillfälliga läsinställningar. Vänta tills kontrollen är klar.", false);
                 await Task.Run(delegate { active.Recover(); });
                 reader = await Task.Run(delegate { return ReaderSafety.EnsureProtected(active, address, ReceptionFiles.DataPath, log, PreparationProgress); });
                 outputProtected = true; ReadyMessage();
             }
-            catch (Exception ex) { SaveError(ex); SetInstruction("HJÄLP BEHÖVS", "Återställningen är inte klar", "Låt läsaren vara inkopplad. Spara en felrapport via Hjälp och kontakta IT.", true); }
-            finally { SetBusy(false); }
+            catch (Exception ex)
+            {
+                recoveryFailed = true; SaveError(ex);
+                if (active.HasPendingRecovery)
+                    SetInstruction("LÄSNINGEN KUNDE INTE AVSLUTAS", "Kontrollera att brickan är borta", "Låt USB-kabeln sitta kvar och tryck på Försök igen. Om felet återkommer kan du spara en felrapport under Hjälp.", true);
+                else
+                {
+                    outputProtected = false;
+                    SetInstruction("LÄSAREN BEHÖVER KONTROLLERAS", "Låt USB-kabeln sitta kvar", "Tryck på Försök ansluta igen. Programmet kontrollerar läsarens skydd automatiskt.", true);
+                }
+            }
+            finally { recoveryRunning = false; SetBusy(false); }
         }
         private async Task ExportReceptionPackage()
         {
@@ -948,7 +981,7 @@ namespace Tobtech.OmnikeyRco
             {
                 SaveError(ex);
                 reader = null;
-                SetInstruction("IT HJÄLP BEHÖVS", "USB-läget kunde inte verifieras", "Låt USB-kabeln sitta i. Välj Hjälp och Försök ansluta igen för att återaktivera skyddet.", true);
+                SetInstruction("ANSLUTNINGEN BEHÖVER KONTROLLERAS", "Låt USB-kabeln sitta i", "Tryck på Försök ansluta igen i huvudfönstret. Programmet kontrollerar skyddet automatiskt.", true);
             }
             finally { SetBusy(false); }
             if (restored) Close();
@@ -966,9 +999,9 @@ namespace Tobtech.OmnikeyRco
                     ApplyModeUi();
                     notice.Text = "Passersystemet är sparat och används även nästa gång programmet startas.";
                 }
-                else if (d.Action == "Workflow") { using (WorkflowDialog options = new WorkflowDialog(workflow, appearanceDirectory)) { if (options.ShowDialog(this) == DialogResult.OK) workflow = options.Value; } }
+                else if (d.Action == "Workflow") { using (WorkflowDialog options = new WorkflowDialog(workflow, appearanceDirectory)) { if (options.ShowDialog(this) == DialogResult.OK) { workflow = options.Value; SetAvailableUpdate(null); } } }
                 else if (d.Action == "Updates") await CheckUpdates();
-                else if (d.Action == "Diagnostics") { await ConnectReader(); MessageBox.Show(this, reader == null ? "1. Ingen kontakt. Kontrollera USB-kabeln.\r\n2. Välj Anslut läsare för drivrutinsguiden.\r\n3. Spara felrapporten om det kvarstår." : !IsReady ? "Anslutningen fungerar. Profil eller återställning behöver åtgärdas under IT-inställningar. Spara felrapporten om det kvarstår." : "Kontroller godkända: kontakt, läsaridentitet, nummerformat och skydd mot tangentbordsinmatning. Läs en bricka för att kontrollera den i passersystemet.", "Felsökning"); }
+                else if (d.Action == "Diagnostics") { await ConnectReader(); MessageBox.Show(this, reader == null ? "1. Kontrollera USB-kabeln.\r\n2. Tryck på Försök ansluta igen i huvudfönstret.\r\n3. Spara felrapporten om det kvarstår." : reader.HasPendingRecovery ? "Lyft bort brickan och låt USB-kabeln sitta kvar. Tryck på Avsluta avbruten läsning i huvudfönstret. Bara tillfälliga läsinställningar återställs; firmware ändras inte." : !IsReady ? "Låt läsaren vara inkopplad och tryck på Försök ansluta igen i huvudfönstret. Spara felrapporten om det kvarstår." : "Kontroller godkända: kontakt, läsaridentitet, nummerformat och skydd mot tangentbordsinmatning. Läs en bricka för att kontrollera den i passersystemet.", "Felsökning"); }
                 else if (d.Action == "License") { if (MessageBox.Show(this, "Tobtech\r\n\r\nGratis för privat bruk. Kommersiellt bruk kräver en betald licens.\r\n\r\nÖppna licensvillkoren?", "Om Brickläsaren", MessageBoxButtons.YesNo) == DialogResult.Yes) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(ReceptionFiles.PackagePath, "LICENSE.txt")) { UseShellExecute = true }); }
                 else if (d.Action == "Appearance") ApplyAppearance();
                 else if (d.Action == "PrivateOff") await RestoreOriginalUsbMode();
@@ -976,7 +1009,6 @@ namespace Tobtech.OmnikeyRco
                 else if (d.Action == "Connect") { address = d.Address; await ConnectReader(); }
                 else if (d.Action == "Setup") await SetupReader();
                 else if (d.Action == "Report") await SaveReport();
-                else if (d.Action == "Recover") await Recover();
                 else if (d.Action == "Export") await ExportReceptionPackage();
                 else if (d.Action == "Import") await ImportProfile();
                 else if (d.Action == "Reference")
@@ -1052,9 +1084,8 @@ namespace Tobtech.OmnikeyRco
             security.Controls.Add(privateOff); Ui.Add(advanced, security);
             FlowLayoutPanel service = Ui.Row();
             Button test = ActionButton("Kontrollera referensbricka", "Reference"); test.Enabled = protectedOutput && connected && !pending;
-            Button restore = ActionButton("Återställ läsaren", "Recover"); restore.Enabled = pending;
-            service.Controls.Add(test); service.Controls.Add(restore); Ui.Add(advanced, service);
-            Ui.Add(advanced, Ui.Label("Version 3.6.8 · PowerShell · Programmet läser bricknummer.\r\nTobtech", 9F, false));
+            service.Controls.Add(test); Ui.Add(advanced, service);
+            Ui.Add(advanced, Ui.Label("Version 3.6.9 · PowerShell · Programmet läser bricknummer.\r\nTobtech", 9F, false));
             Shown += delegate { Ui.FitToScreen(this); };
             more.Click += delegate
             {

@@ -1,4 +1,4 @@
-﻿// Reception v3.6.8 (PowerShell). Reader protocol remains in OmnikeyCore.cs.
+﻿// Reception v3.6.9 (PowerShell). Reader protocol remains in OmnikeyCore.cs.
 namespace Tobtech.OmnikeyRco
 {
     using System;
@@ -291,7 +291,7 @@ namespace Tobtech.OmnikeyRco
             if (p.Calibration.ReaderId != reader.ReaderId || p.Calibration.Firmware != reader.Firmware)
                 throw new InvalidDataException("Profilen gäller inte den anslutna läsaren och dess firmware. Inga inställningar importerades.");
             if (reader.HasPendingRecovery)
-                throw new InvalidOperationException("Återställ läsaren innan en profil importeras.");
+                throw new InvalidOperationException("Avsluta avbruten läsning innan en profil importeras.");
             WriteAtomic(Path.Combine(DataPath, "byteordning-" + reader.ReaderId + ".json"), new JavaScriptSerializer().Serialize(p.Calibration));
         }
         public static string ProfileText(ReaderClient reader, string address)
@@ -357,8 +357,8 @@ namespace Tobtech.OmnikeyRco
         {
             lock (errorGate)
             {
-                return "BRICKLÄSAREN RECEPTION 3.6.8 – POWERSHELL\r\n" +
-                    "Läsarmotor: v3.6.8, standardformat med frivillig lokal IT-kalibrering.\r\n" +
+                return "BRICKLÄSAREN RECEPTION 3.6.9 – POWERSHELL\r\n" +
+                    "Läsarmotor: v3.6.9, standardformat med frivillig lokal IT-kalibrering.\r\n" +
                     "Rapport skapad: " + DateTime.Now.ToString("s") + "\r\n" +
                     "Diagnostik: anslutning 2.\r\n" + Updates.RecoverySummary(DataPath) + "\r\n" +
                     "Inga skannade nummer, råsvar, sökvägar eller undantagsmeddelanden ingår.\r\n\r\n" +
@@ -467,7 +467,7 @@ namespace Tobtech.OmnikeyRco
         {
             get
             {
-                return "BRICKLÄSAREN 3.6.8\r\n\r\n" +
+                return "BRICKLÄSAREN 3.6.9\r\n\r\n" +
                     "Starta med " + ReceptionFiles.LauncherName + ".\r\n" +
                     "Första gången väljer du vilket passersystem du ska läsa för.\r\n" +
                     "Valet sparas direkt och används automatiskt vid nästa start.\r\n" +

@@ -423,7 +423,7 @@ namespace Tobtech.OmnikeyRco
         }
         private Journal TakeBackup()
         {
-            if (HasPendingRecovery) throw new InvalidOperationException("En tidigare körning behöver återställas. Välj Återställ läsaren innan ny skanning.");
+            if (HasPendingRecovery) throw new InvalidOperationException("En tidigare läsning blev inte klar. Avsluta avbruten läsning innan nästa skanning.");
             Journal j = new Journal { Schema = 2, ReaderId = ReaderId, Created = DateTime.Now.ToString("s"), Settings = ReadSettings() };
             // Persist recovery before the first mutation. Never overwrite an outstanding journal.
             AtomicWrite(JournalPath, json.Serialize(j));
