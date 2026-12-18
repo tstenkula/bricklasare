@@ -311,7 +311,7 @@
             if (!busy || !updatePanel.Visible) return;
             updateBar.Indeterminate = value.Phase != UpdatePhase.Download;
             updateBar.Percent = value.Percent;
-            updateTitle.Text = value.Phase == UpdatePhase.Download ? "Hämtar uppdateringen" : value.Phase == UpdatePhase.Verify ? "Kontrollerar uppdateringen" : "Installerar uppdateringen";
+            updateTitle.Text = value.Phase == UpdatePhase.Download ? "Hämtar uppdateringen" : value.Phase == UpdatePhase.Verify ? "Kontrollerar uppdateringen" : "Förbereder installation";
             updateDetail.Text = value.Phase == UpdatePhase.Download ? value.Detail : value.Phase == UpdatePhase.Verify ? "Kontrollerar att hela filen är hämtad och äkta." : "Programmet öppnas igen när det är klart. Dina inställningar sparas.";
             updateBar.AccessibleDescription = updateTitle.Text + ". " + updateDetail.Text;
         }
